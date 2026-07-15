@@ -1,0 +1,53 @@
+# Environments
+venv/
+.env
+.env.secret
+backend/.env.secret
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Data directories
+uploads/
+matches/
+
+# PDF outputs (generated at runtime)
+*.pdf
+
+# SQLite dev databases
+*.sqlite3
+*.db
+
+# Node
+node_modules/
+frontend/dist/
+
+# Logs and run output
+*.log
+output.log
+client_out.txt
+
+# Conversation/session artifacts (dev)
+all_user_inputs*.txt
+user_requests.txt
+user_inputs.jsonl
+file_edits.txt
+
+# Test images
+ref_face*.jpg
+other_face.jpg
+
+# Binary archives (use a proper release mechanism)
+ffmpeg.zip
+ffmpeg-bin/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Videos
+*.mp4
+*.mkv
+*.avi
