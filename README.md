@@ -25,9 +25,9 @@ The build computer needs Node.js 22+, Python 3.12+, the Python dependencies, and
 
 Download the latest installers from [GitHub Releases](https://github.com/PriyanshSHada/FaceTrack/releases/latest):
 
-- Windows x64: `FaceTrack-2.0.1-win-x64.exe`
-- Debian/Ubuntu x64: `FaceTrack-2.0.1-linux-amd64.deb`
-- Linux x64 AppImage: `FaceTrack-2.0.1-linux-x86_64.AppImage`
+- Windows x64: `FaceTrack-2.0.2-win-x64.exe`
+- Debian/Ubuntu x64: `FaceTrack-2.0.2-linux-amd64.deb`
+- Linux x64 AppImage: `FaceTrack-2.0.2-linux-x86_64.AppImage`
 
 The installers are built and attached to a GitHub release by the cross-platform release workflow. Windows and Linux installers must be installed on their matching operating systems.
 
