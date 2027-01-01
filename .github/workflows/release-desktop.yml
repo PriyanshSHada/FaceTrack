@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -61,7 +62,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: buffalo-l-model
-          path: models
+          path: models/buffalo_l
       - name: Install backend dependencies
         run: python -m pip install -r backend/requirements.txt
       - name: Install frontend dependencies
