@@ -87,7 +87,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: app-version
-        run: echo "version=$(node -p \"require('./frontend/package.json').version\")" >> "$GITHUB_OUTPUT"
+        run: |
+          node -e 'require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, "version=" + require("./frontend/package.json").version + "\n")'
       - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
