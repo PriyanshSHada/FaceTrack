@@ -450,3 +450,16 @@ Full-project audit identified 18 incomplete/broken items. All were fixed in a si
 - Rebuilt the offline frontend, backend executable and model bundle into `frontend/release-gui-update/` without overwriting the earlier release. The Debian and AppImage artifacts retain package version 2.0.0.
 - Checked that the packaged frontend matches the production build and that the bundled backend starts with the packaged model and responds to `/health`. The desktop GUI and real-media recognition were not smoke-tested in this build; Windows was not built.
 - `frontend/release-gui-update/` is ignored by Git because the generated installers are large. No API, schema, or configuration changes were made for packaging.
+# 2027-01-02: Fix reference-photo upload in offline package
+
+- `backend/face_engine.py` now selects InsightFace's detection and recognition tasks only. The unused 3D landmark task depended on an extra `meanshape_68.pkl` file absent from the packaged runtime and caused real-face uploads to fail with a server error. Detection still supplies the keypoints needed for recognition.
+- Added a startup check for the recognition model and a unit test for the selected tasks. No API, database schema, or configuration changes.
+- Troubleshooting: a photo with no detected face should still return the existing clear-photo validation message; check the installed app's `backend.log` if model loading fails.
+
+# 2027-01-02: Fix match selection and thumbnails
+
+- `backend/video_processor.py` now selects the best face in a frame after comparing every detected face and reference. Previously it could create a match while still iterating over the faces.
+- Match thumbnails now use unique filenames; a weaker clustered match's thumbnail is removed, and a failed image write stops the search with an error instead of saving a broken thumbnail reference.
+- Added `tests/test_worker_matches.py` to exercise multiple faces and clustered frames with a short generated video. The test requires OpenCV and NumPy; it is skipped when they are not installed. No API or schema changes.
+- Reference embedding decoding failures now mark the search as failed instead of leaving it stuck in the processing state; `tests/test_worker_recovery.py` covers this case.
+- Verified a reference-photo upload, generated video upload, search completion, match retrieval, and thumbnail response using a real face image in an isolated data directory.

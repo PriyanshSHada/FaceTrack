@@ -89,6 +89,19 @@ class WorkerRecoveryTests(unittest.TestCase):
         self.assertEqual(video['status'], 'cancelled')
         self.worker._publish_event.assert_called_once_with(video_id, 'cancelled', {})
 
+    def test_invalid_reference_data_fails_search_instead_of_leaving_it_processing(self):
+        video_id = self.make_video(reference=True)
+        with models.get_db() as conn:
+            conn.execute('UPDATE reference_images SET embedding = %s WHERE video_id = %s', ('not-json', video_id))
+            conn.commit()
+        self.worker.process_video_task(video_id)
+        with models.get_db() as conn:
+            video = conn.execute('SELECT status, error_message FROM videos WHERE id = %s', (video_id,)).fetchone()
+        self.assertEqual(video['status'], 'failed')
+        self.assertTrue(video['error_message'])
+        self.worker._publish_event.assert_called_once()
+        self.assertEqual(self.worker._publish_event.call_args.args[1], 'failed')
+
 
 if __name__ == '__main__':
     unittest.main()

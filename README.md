@@ -13,6 +13,8 @@ The desktop app runs on one computer with local storage and CPU-based analysis. 
 
 The dashboard shows totals for cases and videos, plus processing and completed counts for the **latest eight videos**. Face matches are candidates for human review, not confirmed identities.
 
+The face engine uses the detection and recognition models from `buffalo_l`. Search evaluates all detected faces and reference images in each processed frame, keeps the strongest match, and groups similar nearby appearances for review.
+
 ## Desktop installers
 
 Installers are built separately on Windows and Linux. The installer bundles the GUI, Python backend, SQLite storage, local video worker, and the InsightFace model files, so an installed copy does not need Docker, PostgreSQL, Redis, or an internet connection.
@@ -49,7 +51,7 @@ npm run package:linux
 
 This produces an AppImage and a Debian package in `frontend/release/`. Build on each target OS; the Windows and Linux backend executables are platform-specific.
 
-Installers are generated locally and are not committed to this repository. The locally built Linux packages were checked for backend startup; a complete real-media search has not yet been validated for this build.
+Installers are generated locally and are not committed to this repository. The current Linux build has been checked with a real reference photo and a short video generated from the same photo: upload, search, match retrieval, and thumbnail display passed. This smoke test does not measure recognition accuracy on representative footage.
 
 If the model files are stored somewhere else, set `FACETRACK_MODEL_DIR` to the directory containing the `buffalo_l` ONNX files before running the packaging command. Ensure the model license permits redistribution with the installer.
 
@@ -77,7 +79,9 @@ With the Python environment activated and frontend dependencies installed, run f
 npm test
 ```
 
-This runs the isolated SQLite/CSV and worker tests and desktop workflow browser tests. The browser tests mock API responses; they do not validate recognition accuracy or a full real-media search. Install Playwright's Chromium once with `npx playwright install chromium` if it is not already available. You can also run `npm run lint` and `npm run build` to check the frontend.
+This runs the isolated SQLite/CSV and worker tests and desktop workflow browser tests. The worker match test uses a generated video and requires OpenCV and NumPy; it is skipped if those dependencies are unavailable. The browser tests mock API responses; they do not validate recognition accuracy or a full real-media search. Install Playwright's Chromium once with `npx playwright install chromium` if it is not already available. You can also run `npm run lint` and `npm run build` to check the frontend.
+
+If a reference photo is rejected, try a clear, well-lit image with a visible face. For an installed app, restart FaceTrack after an update so it loads the new engine; check `backend.log` in the app-data directory if a search or model fails to start.
 
 ## Features
 

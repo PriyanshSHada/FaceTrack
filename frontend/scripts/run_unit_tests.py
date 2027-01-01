@@ -14,6 +14,8 @@ def main():
         "tests.test_case_csv_export",
         "tests.test_local_storage",
         "tests.test_worker_recovery",
+        "tests.test_face_engine_setup",
+        "tests.test_worker_matches",
     ):
         suite.addTests(loader.loadTestsFromName(module_name))
 

@@ -16,7 +16,14 @@ class FaceEngine:
 
     def _initialize(self):
         # Initialize the buffalo_l model using CPU (as per Phase 1 specs)
-        options = {'name': 'buffalo_l', 'providers': ['CPUExecutionProvider']}
+        # Detection supplies the five keypoints used by recognition. The other
+        # buffalo_l models are not used here and the 3D landmark model requires
+        # extra data that is not present in the packaged desktop runtime.
+        options = {
+            'name': 'buffalo_l',
+            'providers': ['CPUExecutionProvider'],
+            'allowed_modules': ['detection', 'recognition'],
+        }
         model_root = os.environ.get('FACETRACK_MODEL_ROOT')
         if model_root:
             model_dir = Path(model_root) / "models" / "buffalo_l"
@@ -28,6 +35,8 @@ class FaceEngine:
                 )
             options['root'] = model_root
         self.app = FaceAnalysis(**options)
+        if 'recognition' not in self.app.models:
+            raise RuntimeError('The face recognition model is missing or could not be loaded')
         # Prepare the model with default det_size
         self.app.prepare(ctx_id=0, det_size=(640, 640))
 
