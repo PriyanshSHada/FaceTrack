@@ -10,61 +10,18 @@ import VideosPage    from './pages/VideosPage';
 import TimelinePage  from './pages/TimelinePage';
 import AuditLogPage  from './pages/AuditLogPage';
 import ReportsPage   from './pages/ReportsPage';
-
-/* ─── Username Prompt Modal ─────────────────────────────────── */
-function UsernameModal({ onSave }) {
-  const [name, setName] = useState('');
-  return (
-    <div className="modal-overlay">
-      <div className="modal-box">
-        <div className="modal-icon">👤</div>
-        <div className="modal-title">Welcome to FaceTrack</div>
-        <div className="modal-sub">
-          Enter your investigator name. This will be recorded in the audit log for every action you take.
-        </div>
-        <input
-          className="field-input"
-          type="text"
-          placeholder="e.g. Investigator Singh"
-          value={name}
-          onChange={e => setName(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && name.trim() && onSave(name.trim())}
-          autoFocus
-        />
-        <button
-          className="btn-primary"
-          style={{ width: '100%', marginTop: 12 }}
-          disabled={!name.trim()}
-          onClick={() => onSave(name.trim())}
-        >
-          Continue →
-        </button>
-      </div>
-    </div>
-  );
-}
+import HomePage      from './pages/HomePage';
 
 /* ─── Main App Shell ────────────────────────────────────────── */
 export default function App() {
-  const [currentPage,  setCurrentPage]  = useState('search');
-  const [currentUser,  setCurrentUser]  = useState(null);   // null = not loaded yet
+  const [currentPage,  setCurrentPage]  = useState('home');
   const [cases,        setCases]        = useState([]);
   const [searchLive,   setSearchLive]   = useState(false);
+  const currentUser = 'Local user';
 
   // Deep-link targets: navigating to timeline/audit with a pre-selected case
   const [timelineCaseId, setTimelineCaseId] = useState('');
   const [auditCaseId,    setAuditCaseId]    = useState('');
-
-  /* ── Load username from localStorage on mount ─────────────── */
-  useEffect(() => {
-    const stored = localStorage.getItem('facetrack_user');
-    setCurrentUser(stored || ''); // '' means "show modal"; null means "still loading"
-  }, []);
-
-  const handleSaveUser = (name) => {
-    localStorage.setItem('facetrack_user', name);
-    setCurrentUser(name);
-  };
 
   /* ── Fetch cases (shared across pages) ───────────────────── */
   const refreshCases = useCallback(async () => {
@@ -94,17 +51,40 @@ export default function App() {
     document.title = meta.title ? `${meta.title} — FaceTrack` : 'FaceTrack';
   }, [currentPage]);
 
-  /* ── Still reading localStorage ─────────────────────────── */
-  if (currentUser === null) return null;
-
-  /* ── Show username modal if no user stored ───────────────── */
-  if (!currentUser) {
-    return <UsernameModal onSave={handleSaveUser} />;
-  }
+  useEffect(() => {
+    const isEditable = target => target instanceof HTMLElement
+      && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+    const handleShortcut = event => {
+      const modifier = event.ctrlKey || event.metaKey;
+      if (!modifier) return;
+      const key = event.key.toLowerCase();
+      if (key === 'o' && !event.shiftKey) {
+        event.preventDefault();
+        setCurrentPage('search');
+        window.setTimeout(() => document.getElementById('video-files-input')?.click(), 100);
+        return;
+      }
+      if (isEditable(event.target)) return;
+      if (event.shiftKey && key === 'f') {
+        event.preventDefault();
+        setCurrentPage('search');
+        return;
+      }
+      const pages = ['home', 'search', 'cases', 'videos', 'timeline', 'audit', 'reports'];
+      if (/^[1-7]$/.test(key)) {
+        event.preventDefault();
+        setCurrentPage(pages[Number(key) - 1]);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
 
   /* ── Render current page ─────────────────────────────────── */
   const renderPage = () => {
     switch (currentPage) {
+      case 'home':
+        return <HomePage cases={cases} onNavigate={setCurrentPage} onViewTimeline={handleViewTimeline} />;
       case 'search':
         return (
           <FaceSearchPage
@@ -169,20 +149,12 @@ export default function App() {
             </div>
           </div>
           <div className="topbar-right">
+            <span className="text-muted" style={{ fontSize: '0.7rem' }} title="Ctrl+O: add videos · Ctrl+Shift+F: search · Ctrl+1–7: navigate">
+              Ctrl+O Add videos
+            </span>
             <div className="topbar-chip" style={{ gap: 6 }}>
-              <span style={{ opacity: 0.5, fontSize: '0.72rem' }}>Signed in as</span>
-              <strong style={{ fontSize: '0.82rem' }}>{currentUser}</strong>
+              <strong style={{ fontSize: '0.82rem' }}>Local workspace</strong>
             </div>
-            <button
-              className="btn-ghost"
-              style={{ fontSize: '0.75rem', padding: '4px 10px' }}
-              onClick={() => {
-                localStorage.removeItem('facetrack_user');
-                setCurrentUser('');
-              }}
-            >
-              Switch User
-            </button>
           </div>
         </header>
 

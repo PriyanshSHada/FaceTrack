@@ -3,6 +3,7 @@ venv/
 .env
 .env.secret
 backend/.env.secret
+facetrack.secret
 
 # Python
 __pycache__/
@@ -12,6 +13,7 @@ __pycache__/
 # Data directories
 uploads/
 matches/
+data/
 
 # PDF outputs (generated at runtime)
 *.pdf
@@ -23,6 +25,9 @@ matches/
 # Node
 node_modules/
 frontend/dist/
+frontend/build/
+frontend/build-resources/
+frontend/release/
 
 # Logs and run output
 *.log

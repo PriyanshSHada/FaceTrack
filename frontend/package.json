@@ -1,23 +1,94 @@
 {
-  "name": "frontend",
+  "name": "facetrack-desktop",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
   "type": "module",
+  "main": "electron/main.cjs",
+  "homepage": "https://github.com/PriyanshSHada/FaceTrack",
+  "description": "Offline desktop face-search and case review tool",
+  "author": "FaceTrack Maintainers",
+  "desktopName": "facetrack",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "prepare:backend": "python scripts/package_backend.py",
+    "prepare:backend:linux": "python3 scripts/package_backend.py",
+    "package:win": "npm run build && npm run prepare:backend && electron-builder --win nsis",
+    "package:linux": "npm run build && npm run prepare:backend:linux && electron-builder --linux AppImage deb",
+    "test:e2e": "playwright test",
+    "test:unit:python": "node scripts/run_unit_tests.mjs",
+    "test": "npm run test:unit:python && npm run test:e2e"
   },
   "dependencies": {
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.71.0",
-    "vite": "^8.1.1"
+    "vite": "^8.4.6"
+  },
+  "overrides": {
+    "tar": "^8.2.4",
+    "semver@~7.7.3": "^7.8.6"
+  },
+  "build": {
+    "appId": "com.facetrack.desktop",
+    "productName": "FaceTrack",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**"
+    ],
+    "extraResources": [
+      {
+        "from": "dist",
+        "to": "frontend/dist"
+      },
+      {
+        "from": "build/backend-runtime",
+        "to": "backend"
+      },
+      {
+        "from": "build/model",
+        "to": "model"
+      }
+    ],
+    "artifactName": "FaceTrack-${version}-${os}-${arch}.${ext}",
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "win": {
+      "icon": "build-resources/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "category": "Utility",
+      "icon": "build-resources/icon.png",
+      "maintainer": "FaceTrack Maintainers",
+      "syncDesktopName": true,
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    }
   }
 }

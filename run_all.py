@@ -1,66 +1,52 @@
+import os
+from pathlib import Path
 import subprocess
 import sys
-import os
 import time
 
+
+ROOT_DIR = Path(__file__).resolve().parent
+FRONTEND_DIR = ROOT_DIR / "frontend"
+
+
 def main():
-    # Paths to the venv executables for Windows
-    venv_scripts = os.path.join(os.getcwd(), "venv", "Scripts")
-    uvicorn_exe = os.path.join(venv_scripts, "uvicorn.exe")
-    celery_exe = os.path.join(venv_scripts, "celery.exe")
-    npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
-
-    if not os.path.exists(uvicorn_exe):
-        print("Error: Virtual environment not found or uvicorn is not installed in venv/Scripts.")
-        sys.exit(1)
-
-    print("Starting FaceTrack Services...")
-
+    npm_command = "npm.cmd" if os.name == "nt" else "npm"
     processes = []
 
     try:
-        # 1. Start FastAPI Backend
-        print("-> Starting Backend (Uvicorn)...")
         backend_process = subprocess.Popen(
-            [uvicorn_exe, "backend.main:app", "--reload", "--port", "8000"],
-            cwd=os.getcwd()
+            [sys.executable, "-m", "uvicorn", "backend.main:app", "--reload", "--port", "8000"],
+            cwd=ROOT_DIR,
         )
         processes.append(("Backend", backend_process))
 
-        # 2. Start Celery Worker
-        print("-> Starting Celery Worker...")
-        celery_process = subprocess.Popen(
-            [celery_exe, "-A", "backend.celery_app", "worker", "--loglevel=info", "-P", "solo"],
-            cwd=os.getcwd()
-        )
-        processes.append(("Celery", celery_process))
-
-        # 3. Start Frontend (Vite)
-        print("-> Starting Frontend (Vite)...")
         frontend_process = subprocess.Popen(
-            [npm_cmd, "run", "dev"],
-            cwd=os.path.join(os.getcwd(), "frontend")
+            [npm_command, "run", "dev"],
+            cwd=FRONTEND_DIR,
         )
         processes.append(("Frontend", frontend_process))
 
-        print("\n=======================================================")
-        print("All services are starting up!")
-        print("Backend API: http://localhost:8000")
-        print("Frontend UI: http://localhost:5173")
-        print("Press Ctrl+C in this terminal to stop all services.")
-        print("=======================================================\n")
+        print("FaceTrack development services are starting:")
+        print("  Frontend: http://localhost:5173")
+        print("  Backend:  http://localhost:8000")
+        print("Press Ctrl+C to stop.")
 
-        # Keep main thread alive waiting for processes
-        while True:
+        while all(process.poll() is None for _, process in processes):
             time.sleep(1)
 
+        for name, process in processes:
+            if process.poll() is not None:
+                raise RuntimeError(f"{name} stopped with exit code {process.returncode}.")
     except KeyboardInterrupt:
-        print("\nCtrl+C detected. Shutting down all services...")
-        for name, p in processes:
-            print(f"Stopping {name}...")
-            p.terminate()
-            p.wait(timeout=5)
-        print("Shutdown complete. Goodbye!")
+        print("\nStopping FaceTrack...")
+    finally:
+        for _, process in processes:
+            if process.poll() is None:
+                process.terminate()
+        for _, process in processes:
+            if process.poll() is None:
+                process.wait(timeout=5)
+
 
 if __name__ == "__main__":
     main()

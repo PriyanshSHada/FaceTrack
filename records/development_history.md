@@ -5,6 +5,27 @@ Isse future me debugging aur naye features banana aasaan hoga.
 
 ---
 
+## [2027-01-01] Offline Windows/Linux Desktop Installers
+
+- Added an Electron desktop shell and Windows NSIS / Linux AppImage and Debian package targets.
+- Removed the first-run investigator-name prompt and account-like header. User actions are labeled `Local user`.
+- Replaced PostgreSQL/pgvector with a fresh per-user SQLite database. Embeddings are stored as JSON and compared by the existing Python cosine-similarity code.
+- Replaced Redis/Celery with an in-process single-worker queue and local WebSocket event broadcaster.
+- Added a PyInstaller packaging step that stages the locally available, licensed `buffalo_l` model files into the installer.
+- Video uploads, reference images, matches, reports, SQLite data, and the HMAC secret now live in the OS application-data directory.
+- Existing PostgreSQL data is intentionally not migrated. The offline installers require the model files on the build machine; the installed app does not need internet access.
+- The Linux AppImage and Debian package are built and verified. The Windows target is configured; Windows packaging requires a Windows host because the Linux Wine environment cannot run the native InsightFace runtime needed by PyInstaller.
+
+## [2027-01-01] PC Workspace Improvements
+
+- Added a home dashboard showing recent cases, local video activity, and current processing jobs.
+- Face Search accepts multiple local video files, uploads them to one case, copies shared reference photos, and processes the queue sequentially with per-video status.
+- Added a case CSV export for video and match results; formula-leading text fields are escaped for spreadsheet safety.
+- Added `Ctrl+O` for video selection, `Ctrl+Shift+F` for Face Search, and `Ctrl+1` through `Ctrl+7` for page navigation.
+- Search progress now also polls the local API while WebSocket events are active, preventing the sequential batch from stalling if a fast job finishes before its event connection is ready.
+- Failed videos no longer block the remainder of a batch; queue rows retain failure details. Cancelling stops the current item and clearly marks unstarted items as skipped.
+- Added a canonical `npm test` command with repeatable browser coverage for the dashboard/navigation and batch completion/cancellation flows.
+
 ## [2026-07-11] PDF Report — Premium Redesign
 
 ### What Changed

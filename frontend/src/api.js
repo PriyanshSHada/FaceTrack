@@ -1,6 +1,14 @@
-export const API_BASE = '/api';
+const isDesktop = window.location.protocol === 'file:';
+const desktopPort = new URLSearchParams(window.location.search).get('apiPort');
+
+export const API_BASE = isDesktop
+  ? `http://127.0.0.1:${desktopPort}`
+  : '/api';
 
 export function wsUrl(path) {
+  if (isDesktop) {
+    return `${API_BASE.replace(/^http/, 'ws')}${path}`;
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${window.location.host}${path}`;
 }
@@ -49,6 +57,7 @@ export async function apiPost(path, body, isForm = false) {
 }
 
 export const PAGE_META = {
+  home:     { title: 'Home',           breadcrumb: 'Home' },
   search:   { title: 'Face Search',     breadcrumb: 'Face Search' },
   cases:    { title: 'Cases',           breadcrumb: 'Cases' },
   videos:   { title: 'Videos',          breadcrumb: 'Videos' },

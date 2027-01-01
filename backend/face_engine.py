@@ -1,6 +1,9 @@
+import os
+from pathlib import Path
 import cv2
 import numpy as np
 from insightface.app import FaceAnalysis
+from .model_assets import BUFFALO_L_MODEL_FILES
 
 class FaceEngine:
     _instance = None
@@ -13,7 +16,18 @@ class FaceEngine:
 
     def _initialize(self):
         # Initialize the buffalo_l model using CPU (as per Phase 1 specs)
-        self.app = FaceAnalysis(name='buffalo_l', providers=['CPUExecutionProvider'])
+        options = {'name': 'buffalo_l', 'providers': ['CPUExecutionProvider']}
+        model_root = os.environ.get('FACETRACK_MODEL_ROOT')
+        if model_root:
+            model_dir = Path(model_root) / "models" / "buffalo_l"
+            missing = [name for name in BUFFALO_L_MODEL_FILES if not (model_dir / name).is_file()]
+            if missing:
+                raise FileNotFoundError(
+                    f"Offline buffalo_l model files are missing from {model_dir}: "
+                    f"{', '.join(missing)}"
+                )
+            options['root'] = model_root
+        self.app = FaceAnalysis(**options)
         # Prepare the model with default det_size
         self.app.prepare(ctx_id=0, det_size=(640, 640))
 

@@ -1,15 +1,16 @@
 import React, { useState, useRef, useCallback } from 'react';
 
-export function DropZone({ accept, onFile, selectedName, icon, title, subtitle, disabled }) {
+export function DropZone({ accept, onFile, onFiles, selectedName, icon, title, subtitle, disabled, multiple = false, inputId }) {
   const [dragging, setDragging] = useState(false);
   const ref = useRef(null);
 
   const handleDrop = useCallback((e) => {
     e.preventDefault(); setDragging(false);
     if (disabled) return;
-    const file = e.dataTransfer.files?.[0];
-    if (file) onFile(file);
-  }, [disabled, onFile]);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (multiple && onFiles) onFiles(files);
+    else if (files[0]) onFile(files[0]);
+  }, [disabled, multiple, onFile, onFiles]);
 
   return (
     <div
@@ -19,8 +20,13 @@ export function DropZone({ accept, onFile, selectedName, icon, title, subtitle, 
       onDrop={handleDrop}
       onClick={() => !disabled && ref.current?.click()}
     >
-      <input ref={ref} type="file" accept={accept}
-        onChange={e => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }}
+      <input ref={ref} id={inputId} type="file" accept={accept} multiple={multiple}
+        onChange={e => {
+          const files = Array.from(e.target.files || []);
+          if (multiple && onFiles) onFiles(files);
+          else if (files[0]) onFile(files[0]);
+          e.target.value = '';
+        }}
         disabled={disabled} />
       <span className="drop-zone-icon">{selectedName ? '✅' : icon}</span>
       <div className="drop-zone-title">{selectedName ? 'File selected' : title}</div>
@@ -54,6 +60,7 @@ export function StepWizard({ step, steps }) {
 }
 
 const NAV_ITEMS = [
+  { id: 'home', icon: '⌂', label: 'Home', section: 'workspace' },
   { id: 'search', icon: '🔍', label: 'Face Search', section: 'workspace' },
   { id: 'cases', icon: '📁', label: 'Cases', section: 'workspace' },
   { id: 'videos', icon: '🎬', label: 'Videos', section: 'workspace' },
@@ -71,7 +78,7 @@ export function Sidebar({ activePage, onNavigate, searchLive }) {
       <button type="button" className="sidebar-brand" style={{ background: 'none', border: 'none', cursor: 'pointer', width: '100%', textAlign: 'left' }}
         onClick={() => onNavigate('search')}>
         <div style={{ width: 36, height: 36, borderRadius: 8, overflow: 'hidden', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <img src="/logo-icon.png" alt="FaceTrack Logo"
+          <img src="./logo-icon.png" alt="FaceTrack Logo"
             style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scale(1.6)' }} />
         </div>
         <div>

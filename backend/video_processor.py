@@ -1,15 +1,10 @@
 import os
 import cv2
 import numpy as np
-import redis
 import json
-from celery.exceptions import SoftTimeLimitExceeded
 from .models import get_db
 from .face_engine import face_engine
-from .celery_app import celery_app
-
-# Set up synchronous redis client for the Celery worker to push events to FastAPI
-redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+from .events import publish
 
 MATCH_THRESHOLD = 0.45
 MOTION_THRESHOLD = 5000  # Pixels changed
@@ -28,15 +23,10 @@ APPEARANCE_SIMILARITY_THRESHOLD = 0.60
 
 
 def _publish_event(video_id: int, event_type: str, payload: dict):
-    try:
-        msg = {"type": event_type}
-        msg.update(payload)
-        redis_client.publish(f"video_progress_{video_id}", json.dumps(msg))
-    except Exception as e:
-        print(f"Redis publish error for video {video_id}:", e)
+    publish(video_id, event_type, payload)
 
-@celery_app.task(bind=True, soft_time_limit=3600, time_limit=3660)
-def process_video_task(self, video_id: int):
+
+def process_video_task(video_id: int):
     with get_db() as conn:
         video = conn.execute("""
             SELECT v.*, c.match_threshold as case_match_threshold 
@@ -65,7 +55,9 @@ def process_video_task(self, video_id: int):
         references = []
         for row in ref_rows:
             emb = row['embedding']
-            if hasattr(emb, 'to_numpy'):
+            if isinstance(emb, str):
+                emb = np.asarray(json.loads(emb), dtype=np.float32)
+            elif hasattr(emb, 'to_numpy'):
                 emb = emb.to_numpy()
             if emb.dtype != np.float32:
                 emb = emb.astype(np.float32)
@@ -238,8 +230,8 @@ def process_video_task(self, video_id: int):
                                                 except OSError: pass
                                                 
                                         conn.execute(
-                                            "UPDATE matches SET confidence_pct = %s, thumbnail_path = %s, frame_timestamp = %s, quality_score = %s, embedding = %s::vector, reference_image_id = %s WHERE id = %s",
-                                            (confidence_pct, thumb_filename, timestamp, best_blur_score, str(best_face.embedding.tolist()), winning_ref_id, last_match_id)
+                                            "UPDATE matches SET confidence_pct = %s, thumbnail_path = %s, frame_timestamp = %s, quality_score = %s, embedding = %s, reference_image_id = %s WHERE id = %s",
+                                            (confidence_pct, thumb_filename, timestamp, best_blur_score, json.dumps(best_face.embedding.tolist()), winning_ref_id, last_match_id)
                                         )
                                         last_match_score = best_similarity
                                         
@@ -256,8 +248,8 @@ def process_video_task(self, video_id: int):
                                     last_match_embedding = best_face.embedding
                                 else:
                                     cursor = conn.execute(
-                                        "INSERT INTO matches (video_id, reference_image_id, frame_timestamp, confidence_pct, thumbnail_path, quality_score, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s::vector) RETURNING id",
-                                        (video_id, winning_ref_id, timestamp, confidence_pct, thumb_filename, best_blur_score, str(best_face.embedding.tolist()))
+                                        "INSERT INTO matches (video_id, reference_image_id, frame_timestamp, confidence_pct, thumbnail_path, quality_score, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                                        (video_id, winning_ref_id, timestamp, confidence_pct, thumb_filename, best_blur_score, json.dumps(best_face.embedding.tolist()))
                                     )
                                     last_match_id = cursor.fetchone()['id']
                                     last_match_score = best_similarity
@@ -322,15 +314,6 @@ def process_video_task(self, video_id: int):
                 "case_match_threshold": case_match_threshold
             })
                 
-        except SoftTimeLimitExceeded:
-            print(f"[Timeout] Video {video_id} processing took too long and was killed.")
-            try:
-                conn.rollback()
-            except Exception:
-                pass
-            conn.execute("UPDATE videos SET status = 'failed', error_message = %s WHERE id = %s", ("Processing time limit exceeded", video_id))
-            conn.commit()
-            _publish_event(video_id, "failed", {"error_message": "Processing time limit exceeded"})
         except Exception as e:
             try:
                 conn.rollback()

@@ -4,6 +4,9 @@ import { DropZone, StepWizard } from '../components/common';
 
 export default function FaceSearchPage({ cases, currentUser = 'investigator', onCasesChange, onViewTimeline, onMetaChange }) {
   const [videoFile, setVideoFile] = useState(null);
+  const [videoFiles, setVideoFiles] = useState([]);
+  const [batchItems, setBatchItems] = useState([]);
+  const [batchIndex, setBatchIndex] = useState(0);
   const [status, setStatus] = useState('idle');
   const [videoId, setVideoId] = useState(null);
   const [progress, setProgress] = useState(0);
@@ -23,6 +26,8 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const videoRef = useRef(null);
+  const batchTransitionRef = useRef(-1);
+  const batchAutoAdvanceRef = useRef(false);
 
   const isIdle = ['idle', 'failed', 'cancelled'].includes(status);
   const isActive = !isIdle;
@@ -59,13 +64,33 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
         try {
           const d = await apiGet(`/videos/${videoId}/status`);
           if (d.status === 'processing') { setProgress(d.progress_pct); fetchMatches(videoId); }
-          else if (d.status === 'done') { finishSearch(d); fetchMatches(videoId); }
-          else if (d.status === 'failed') { setStatus('failed'); setErrorMsg(d.error_message || 'Processing failed'); }
-          else if (d.status === 'cancelled') setStatus('cancelled');
+          else if (d.status === 'done') {
+            if (iId) clearInterval(iId);
+            finishSearch(d);
+            fetchMatches(videoId);
+          }
+          else if (d.status === 'failed') {
+            if (iId) clearInterval(iId);
+            batchAutoAdvanceRef.current = true;
+            setBatchItems(current => current.map((item, i) =>
+              i === batchIndex ? { ...item, status: 'failed', error: d.error_message || 'Processing failed' } : item
+            ));
+            setStatus('failed');
+            setErrorMsg(d.error_message || 'Processing failed');
+          }
+          else if (d.status === 'cancelled') {
+            if (iId) clearInterval(iId);
+            batchAutoAdvanceRef.current = false;
+            setBatchItems(current => current.map((item, i) =>
+              i === batchIndex ? { ...item, status: 'cancelled' } : item
+            ));
+            setStatus('cancelled');
+          }
         } catch { /* retry on next tick */ }
       }, 2500);
     };
     if (status === 'processing' && videoId) {
+      poll();
       ws = new WebSocket(wsUrl(`/ws/videos/${videoId}`));
       ws.onmessage = (e) => {
         try {
@@ -74,14 +99,71 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
           else if (d.type === 'match') setMatches(p => [...p, d.match]);
           else if (d.type === 'match_update') setMatches(p => p.map(m => m.id === d.match.id ? d.match : m));
           else if (d.type === 'done') { finishSearch(d); fetchMatches(videoId); }
-          else if (d.type === 'failed') { setStatus('failed'); setErrorMsg(d.error_message || 'Failed'); }
-          else if (d.type === 'cancelled') setStatus('cancelled');
+          else if (d.type === 'failed') {
+            batchAutoAdvanceRef.current = true;
+            setBatchItems(current => current.map((item, i) =>
+              i === batchIndex ? { ...item, status: 'failed', error: d.error_message || 'Processing failed' } : item
+            ));
+            setStatus('failed');
+            setErrorMsg(d.error_message || 'Failed');
+          }
+          else if (d.type === 'cancelled') {
+            batchAutoAdvanceRef.current = false;
+            setBatchItems(current => current.map((item, i) =>
+              i === batchIndex ? { ...item, status: 'cancelled' } : item
+            ));
+            setStatus('cancelled');
+          }
         } catch { /* ignore malformed */ }
       };
       ws.onerror = ws.onclose = poll;
     }
     return () => { if (iId) clearInterval(iId); if (ws) ws.close(); };
-  }, [status, videoId, finishSearch, fetchMatches]);
+  }, [status, videoId, batchIndex, finishSearch, fetchMatches]);
+
+  const startBatchVideo = useCallback(async (index, items) => {
+    const item = items[index];
+    batchAutoAdvanceRef.current = true;
+    setBatchIndex(index);
+    setVideoId(item.videoId);
+    setServerVideoName(item.serverVideoName);
+    setMatches([]);
+    setProgress(0);
+    setFacesDetected(0);
+    setFacesRejected(0);
+    setStatus('uploading');
+    setErrorMsg('');
+    try {
+      const r = await fetch(`${API_BASE}/videos/${item.videoId}/search`, { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || `Could not start ${item.name}`);
+      setBatchItems(current => current.map((entry, i) =>
+        i === index ? { ...entry, status: 'processing', error: '' } : entry
+      ));
+      setStatus('processing');
+    } catch (error) {
+      setBatchItems(current => current.map((entry, i) =>
+        i === index ? { ...entry, status: 'failed', error: error.message } : entry
+      ));
+      setStatus('failed');
+      setErrorMsg(error.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!['done', 'failed'].includes(status) || batchItems.length === 0) return;
+    if (status === 'failed' && !batchAutoAdvanceRef.current) return;
+    if (batchTransitionRef.current === batchIndex) return;
+    batchTransitionRef.current = batchIndex;
+    if (status === 'done') {
+      setBatchItems(current => current.map((entry, i) =>
+        i === batchIndex ? { ...entry, status: 'done', error: '' } : entry
+      ));
+    }
+    if (batchIndex < batchItems.length - 1) {
+      startBatchVideo(batchIndex + 1, batchItems);
+    }
+  }, [status, batchIndex, batchItems, startBatchVideo]);
 
   const handleVerify = async (matchId, decision) => {
     const r = await fetch(`${API_BASE}/matches/${matchId}/verify`, {
@@ -102,7 +184,7 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
       const r = await fetch(`${API_BASE}/videos/${videoId}/reference`, { method: 'POST', body: form });
       const d = await r.json();
       if (!r.ok) { alert(d.detail || 'Failed to upload'); URL.revokeObjectURL(localUrl); return; }
-      setUploadedRefs(p => [...p, { referenceId: d.reference_id, filename: file.name, localUrl }]);
+      setUploadedRefs(p => [...p, { referenceId: d.reference_id, filename: file.name, localUrl, file }]);
     } catch (e) { alert('Network error: ' + e.message); URL.revokeObjectURL(localUrl); }
     finally { setRefUploading(false); }
   };
@@ -114,8 +196,13 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
   };
 
   const handleUploadAndProceed = async () => {
-    if (!videoFile) { alert('Select a video first.'); return; }
+    const files = videoFiles.length ? videoFiles : videoFile ? [videoFile] : [];
+    if (files.length === 0) { alert('Select at least one video first.'); return; }
+    if (selectedCaseId === 'new' && !newCaseName.trim()) { alert('Enter a name for the new case first.'); return; }
     setStatus('uploading'); setErrorMsg(''); setUploadedRefs([]); setMatches([]);
+    setBatchItems([]);
+    batchAutoAdvanceRef.current = false;
+    batchTransitionRef.current = -1;
     try {
       let finalCaseId = selectedCaseId;
       if (selectedCaseId === 'new' && newCaseName.trim()) {
@@ -130,15 +217,26 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
         const all = await apiGet('/cases');
         onCasesChange(all.cases || []);
       }
+      const uploaded = [];
+      for (let i = 0; i < files.length; i += 1) {
+        const form = new FormData();
+        form.append('file', files[i]);
+        if (finalCaseId && finalCaseId !== 'new') form.append('case_id', finalCaseId);
+        const vr = await fetch(`${API_BASE}/videos/upload`, { method: 'POST', body: form });
+        const vd = await vr.json();
+        if (!vr.ok) throw new Error(`${files[i].name}: ${vd.detail || 'Upload failed'}`);
+        uploaded.push({
+          name: files[i].name,
+          videoId: vd.video_id,
+          serverVideoName: vd.filename || files[i].name,
+          status: 'ready',
+        });
+      }
+      setBatchItems(uploaded);
+      setBatchIndex(0);
       setCurrentCaseId(finalCaseId && finalCaseId !== 'new' ? finalCaseId : null);
-      const form = new FormData();
-      form.append('file', videoFile);
-      if (finalCaseId && finalCaseId !== 'new') form.append('case_id', finalCaseId);
-      const vr = await fetch(`${API_BASE}/videos/upload`, { method: 'POST', body: form });
-      const vd = await vr.json();
-      if (!vr.ok) throw new Error(vd.detail || 'Upload failed');
-      setVideoId(vd.video_id);
-      setServerVideoName(vd.filename || videoFile.name);
+      setVideoId(uploaded[0].videoId);
+      setServerVideoName(uploaded[0].serverVideoName);
       setStatus('ref_upload');
     } catch (e) { setStatus('failed'); setErrorMsg(e.message); }
   };
@@ -146,30 +244,61 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
   const handleStartSearch = async () => {
     if (uploadedRefs.length === 0) { alert('Upload at least one reference photo.'); return; }
     try {
-      const r = await fetch(`${API_BASE}/videos/${videoId}/search`, { method: 'POST' });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || 'Failed to start search');
-      setStatus('processing'); setProgress(0);
-    } catch (e) { setStatus('failed'); setErrorMsg(e.message); }
+      for (const item of batchItems.slice(1)) {
+        for (const reference of uploadedRefs) {
+          const form = new FormData();
+          form.append('file', reference.file);
+          const response = await fetch(`${API_BASE}/videos/${item.videoId}/reference`, {
+            method: 'POST',
+            body: form,
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(`${item.name}: ${data.detail || `Could not add ${reference.filename}`}`);
+          }
+        }
+      }
+      await startBatchVideo(0, batchItems);
+    } catch (e) {
+      batchAutoAdvanceRef.current = false;
+      setStatus('failed');
+      setErrorMsg(e.message);
+    }
   };
 
   const handleCancel = async () => {
-    if (videoId) try { await fetch(`${API_BASE}/videos/${videoId}/cancel`, { method: 'POST' }); } catch { /* best effort */ }
+    if (!videoId) return;
+    try {
+      const response = await fetch(`${API_BASE}/videos/${videoId}/cancel`, { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Could not cancel the search');
+      batchAutoAdvanceRef.current = false;
+      setBatchItems(current => current.map((item, index) => {
+        if (index === batchIndex) return { ...item, status: 'cancelled' };
+        if (index > batchIndex && item.status === 'ready') return { ...item, status: 'skipped' };
+        return item;
+      }));
+      setStatus('cancelled');
+    } catch (error) {
+      alert(error.message);
+    }
   };
 
-  const resetAll = () => {
+  const resetAll = useCallback(() => {
     uploadedRefs.forEach(r => URL.revokeObjectURL(r.localUrl));
-    setStatus('idle'); setVideoFile(null); setVideoId(null);
+    setStatus('idle'); setVideoFile(null); setVideoFiles([]); setBatchItems([]); setBatchIndex(0); setVideoId(null);
     setMatches([]); setServerVideoName(null); setUploadedRefs([]);
     setProgress(0); setFacesDetected(0); setFacesRejected(0);
     setCaseThreshold(0.45); setCurrentCaseId(null);
-  };
+    batchAutoAdvanceRef.current = false;
+    batchTransitionRef.current = -1;
+  }, [uploadedRefs]);
 
   const seekTo = (ts) => { if (videoRef.current) { videoRef.current.currentTime = ts; videoRef.current.play(); } };
 
   useEffect(() => {
     onMetaChange?.({ status, isActive, matches, caseIdForTimeline, resetAll });
-  }, [status, isActive, matches, caseIdForTimeline, onMetaChange]);
+  }, [status, isActive, matches, caseIdForTimeline, onMetaChange, resetAll]);
 
   const MatchCard = ({ match }) => {
     const pct = parseFloat(match.confidence_pct);
@@ -219,7 +348,7 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
   };
 
   const RightPanel = () => {
-    if (isIdle) return (
+    if (status === 'idle') return (
       <div className="panel fade-in">
         <div className="empty-state">
           <div className="empty-glyph">🔍</div>
@@ -260,6 +389,28 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
       </div>
     );
 
+    if (status === 'failed') return (
+      <div className="panel fade-in">
+        <div className="empty-state">
+          <div className="empty-glyph">⚠️</div>
+          <div className="empty-title">Search could not continue</div>
+          <div className="empty-sub">{errorMsg || 'The current video failed.'}</div>
+          <button className="btn-secondary" style={{ marginTop: 16 }} onClick={resetAll}>Start over</button>
+        </div>
+      </div>
+    );
+
+    if (status === 'cancelled') return (
+      <div className="panel fade-in">
+        <div className="empty-state">
+          <div className="empty-glyph">⏹</div>
+          <div className="empty-title">Batch search cancelled</div>
+          <div className="empty-sub">The current search was stopped. Remaining videos were skipped.</div>
+          <button className="btn-secondary" style={{ marginTop: 16 }} onClick={resetAll}>Start over</button>
+        </div>
+      </div>
+    );
+
     if (status === 'processing') return (
       <div className="panel fade-in">
         <div className="panel-header">
@@ -272,7 +423,9 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
         <div style={{ padding: '20px 20px 0' }}>
           <div className="processing-center" style={{ padding: '20px 0 16px' }}>
             <div className="processing-ring" />
-            <div className="processing-phase">{phaseLabel}</div>
+            <div className="processing-phase">
+              {batchItems.length > 1 ? `Video ${batchIndex + 1} of ${batchItems.length} · ` : ''}{phaseLabel}
+            </div>
             <div className="processing-pct">{progress}%</div>
             <div style={{ width: '100%', marginTop: 16 }}>
               <div className="progress-track">
@@ -411,8 +564,8 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
 
   const workflowSteps = [
     {
-      label: 'Select Case & Upload Video',
-      sub: 'Assign to a case and upload the CCTV footage',
+      label: 'Select Case & Upload Videos',
+      sub: 'Assign footage to a case and add one or more video files',
       children: (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {status === 'failed' && <div className="alert alert-error">⚠️ {errorMsg}</div>}
@@ -434,11 +587,27 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
               onClick={() => onViewTimeline(selectedCaseId)}>📊 View Multi-Camera Timeline</button>
           )}
           <div className="field">
-            <label className="field-label">Video File</label>
-            <DropZone accept="video/*" onFile={setVideoFile} selectedName={videoFile?.name}
-              icon="🎬" title="Drag & drop your video" subtitle="MP4, MOV, AVI — or click to browse" />
+            <label className="field-label">Video Files</label>
+            <DropZone accept="video/*" onFile={setVideoFile}
+              onFiles={files => { setVideoFiles(files); setVideoFile(files[0] || null); }}
+              multiple inputId="video-files-input"
+              selectedName={videoFiles.length > 1 ? `${videoFiles.length} videos selected` : videoFile?.name}
+              icon="🎬" title="Drop videos here or click to browse"
+              subtitle="Select multiple MP4, MOV, AVI, or supported video files" />
+            {videoFiles.length > 1 && (
+              <div className="field-hint" style={{ marginTop: 6 }}>
+                One set of reference photos will be used to search all {videoFiles.length} videos.
+              </div>
+            )}
           </div>
-          <button className="btn-primary" onClick={handleUploadAndProceed}>Continue → Upload References</button>
+          <button className="btn-primary" onClick={handleUploadAndProceed}>
+            {videoFiles.length > 1 ? `Upload ${videoFiles.length} Videos` : 'Continue → Upload References'}
+          </button>
+          {videoFiles.length > 0 && (
+            <div className="text-muted" style={{ fontSize: '0.76rem' }}>
+              {videoFiles.map(file => file.name).join(' · ')}
+            </div>
+          )}
         </div>
       ),
     },
@@ -508,6 +677,40 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
           )}
         </div>
         <div style={{ position: 'sticky', top: 'calc(var(--header-h) + 16px)', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {batchItems.length > 1 && (
+            <div className="panel fade-in">
+              <div className="panel-header">
+                <div className="panel-title">
+                  <div className="panel-icon blue">🎞️</div>
+                  Batch Queue
+                </div>
+                <div className="tag tag-muted">
+                  {batchItems.filter(item => item.status === 'done').length} done · {batchItems.filter(item => item.status === 'failed').length} failed
+                </div>
+              </div>
+              <div className="panel-body" style={{ display: 'grid', gap: 8 }}>
+                {batchItems.map((item, index) => (
+                  <div key={item.videoId} style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+                    padding: '8px 10px', borderRadius: 8, background: index === batchIndex ? 'var(--bg-hover)' : 'transparent',
+                    flexWrap: 'wrap',
+                  }}>
+                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {index + 1}. {item.name}
+                    </span>
+                    <span className={`tag ${item.status === 'done' ? 'tag-green' : item.status === 'failed' ? 'tag-red' : item.status === 'processing' ? 'tag-blue' : 'tag-muted'}`}>
+                      {item.status}
+                    </span>
+                    {item.error && (
+                      <span className="text-muted" title={item.error} style={{ flexBasis: '100%', fontSize: '0.72rem' }}>
+                        {item.error}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <RightPanel />
         </div>
     </div>

@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { apiGet, apiPost } from '../api';
+import { API_BASE, apiGet, apiPost } from '../api';
 import { LoadingState, ErrorState } from '../components/common';
 
 async function apiFetch(path, opts = {}) {
-  const r = await fetch(`/api${path}`, opts);
+  const r = await fetch(`${API_BASE}${path}`, opts);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || `Request failed (${r.status})`);
   return data;
@@ -108,6 +108,27 @@ export default function CasesPage({ cases, currentUser = 'investigator', onCases
       await refresh();
     } catch (err) { alert(err.message); }
     finally { setBusyFor(caseId, false); }
+  };
+
+  const handleExport = async (caseId) => {
+    try {
+      const response = await fetch(`${API_BASE}/cases/${caseId}/matches.csv`);
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.detail || `Export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `facetrack-case-${caseId}-matches.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
   if (loading && cases.length === 0) return <LoadingState message="Loading cases…" />;
@@ -219,6 +240,7 @@ export default function CasesPage({ cases, currentUser = 'investigator', onCases
                       <div className="row-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
                         <button className="btn-secondary" onClick={() => onViewTimeline(c.id)}>📊 Timeline</button>
                         <button className="btn-ghost" onClick={() => onViewAudit(c.id)}>📋 Audit Log</button>
+                        <button className="btn-ghost" onClick={() => handleExport(c.id)}>⬇ CSV Results</button>
                         <button className="btn-ghost" onClick={() => { setEditingId(c.id); setEditName(c.name); }}>✏️ Rename</button>
                         {isClosed
                           ? <button className="btn-ghost" disabled={isBusy} onClick={() => handleReopen(c.id)}>🔓 Reopen</button>

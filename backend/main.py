@@ -1,19 +1,16 @@
 import os
 import uuid
-import subprocess
 import shutil
 import hashlib
 import hmac
 import secrets
 import re
 from contextlib import asynccontextmanager
-import asyncio
 import json
-import redis.asyncio as aioredis
 from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, HTTPException, WebSocket, WebSocketDisconnect
 from typing import Optional
 from pydantic import BaseModel
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -29,18 +26,21 @@ from reportlab.lib.units import inch, mm
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
 from reportlab.pdfgen import canvas as pdfcanvas
 
-from .models import init_db, get_db
+from .models import DATA_DIR, init_db, get_db
+from .exports import case_matches_csv
 from .face_engine import face_engine
-from .video_processor import process_video_task
-from .celery_app import celery_app
+from .events import subscribe, unsubscribe
+from .worker import submit_video
 
 # Disable page compression for HMAC signing replacement
 reportlab.rl_config.pageCompression = 0
 
-BASE_DIR = os.path.dirname(os.path.dirname(__file__))
+BASE_DIR = str(DATA_DIR)
+LOCAL_ACTOR = "Local user"
 
 # Load or generate HMAC Secret
-SECRET_FILE = os.path.join(BASE_DIR, "backend", ".env.secret")
+os.makedirs(DATA_DIR, exist_ok=True)
+SECRET_FILE = os.path.join(BASE_DIR, "facetrack.secret")
 FACETRACK_HMAC_SECRET = os.environ.get("FACETRACK_HMAC_SECRET")
 if not FACETRACK_HMAC_SECRET:
     if os.path.exists(SECRET_FILE):
@@ -53,8 +53,12 @@ if not FACETRACK_HMAC_SECRET:
         print(f"Generated new HMAC Secret and saved to {SECRET_FILE}")
 FACETRACK_HMAC_SECRET_BYTES = FACETRACK_HMAC_SECRET.encode('ascii')
 
+
+def isoformat(value):
+    return value.isoformat() if hasattr(value, "isoformat") else value
+
+
 # Ensure directories exist
-BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 UPLOADS_VIDEOS_DIR = os.path.join(BASE_DIR, "uploads", "videos")
 UPLOADS_REF_DIR = os.path.join(BASE_DIR, "uploads", "reference_images")
 MATCHES_DIR = os.path.join(BASE_DIR, "matches")
@@ -67,16 +71,38 @@ os.makedirs(MATCHES_DIR, exist_ok=True)
 async def lifespan(app: FastAPI):
     # Initialize DB
     init_db()
+    with get_db() as conn:
+        interrupted = conn.execute(
+            "SELECT id, case_id FROM videos WHERE status = 'processing'"
+        ).fetchall()
+        for video in interrupted:
+            conn.execute(
+                "UPDATE videos SET status = 'failed', cancel_requested = FALSE, "
+                "error_message = %s WHERE id = %s",
+                ("Application closed while processing was active", video['id']),
+            )
+            conn.execute(
+                "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (video['case_id'], video['id'], 'search_interrupted', 'system',
+                 json.dumps({"reason": "application_closed"})),
+            )
+        if interrupted:
+            conn.commit()
     # Initialize face engine (singleton)
     _ = face_engine
     yield
 
 app = FastAPI(lifespan=lifespan)
 
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
 # CORS setup for Vite
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["null", "http://localhost:5173"],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -144,7 +170,7 @@ app.mount("/matches", StaticFiles(directory=MATCHES_DIR), name="matches")
 
 class CaseCreateRequest(BaseModel):
     name: str
-    created_by: str = "system"
+    created_by: str = LOCAL_ACTOR
 
 @app.post("/cases")
 async def create_case(request: CaseCreateRequest):
@@ -189,7 +215,7 @@ async def list_videos(limit: int = 50, offset: int = 0):
         total = total_row['c'] if total_row else 0
     for v in videos:
         if v.get('uploaded_at'):
-            v['uploaded_at'] = v['uploaded_at'].isoformat()
+            v['uploaded_at'] = isoformat(v['uploaded_at'])
     return {"videos": videos, "total": total, "limit": limit, "offset": offset}
 
 
@@ -227,7 +253,7 @@ async def close_case(case_id: int):
         conn.execute("UPDATE cases SET status = 'closed' WHERE id = %s", (case_id,))
         conn.execute(
             "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) VALUES (%s, %s, %s, %s, %s)",
-            (case_id, None, 'case_closed', 'system', '{}')
+            (case_id, None, 'case_closed', LOCAL_ACTOR, '{}')
         )
         conn.commit()
     return {"status": "success"}
@@ -241,7 +267,7 @@ async def reopen_case(case_id: int):
         conn.execute("UPDATE cases SET status = 'open' WHERE id = %s", (case_id,))
         conn.execute(
             "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) VALUES (%s, %s, %s, %s, %s)",
-            (case_id, None, 'case_reopened', 'system', '{}')
+            (case_id, None, 'case_reopened', LOCAL_ACTOR, '{}')
         )
         conn.commit()
     return {"status": "success"}
@@ -269,7 +295,7 @@ async def reset_case_threshold(case_id: int):
         conn.execute("UPDATE cases SET match_threshold = 0.45 WHERE id = %s", (case_id,))
         conn.execute(
             "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) VALUES (%s, %s, %s, %s, %s)",
-            (case_id, None, 'threshold_reset', 'system', json.dumps({"old_threshold": old_threshold, "new_threshold": 0.45}))
+            (case_id, None, 'threshold_reset', LOCAL_ACTOR, json.dumps({"old_threshold": old_threshold, "new_threshold": 0.45}))
         )
         conn.commit()
     return {"status": "success", "new_threshold": 0.45}
@@ -318,10 +344,11 @@ def bulk_verify_matches(video_id: int, request: BulkVerifyRequest):
 
         # Batch update
         ids_tuple = tuple(request.match_ids)
+        placeholders = ", ".join("%s" for _ in ids_tuple)
         conn.execute(
             f"UPDATE matches SET verification_status = %s, verified_by = %s, verified_at = CURRENT_TIMESTAMP "
-            f"WHERE id = ANY(%s::int[]) AND video_id = %s",
-            (request.status, request.verified_by, list(ids_tuple), video_id)
+            f"WHERE id IN ({placeholders}) AND video_id = %s",
+            (request.status, request.verified_by, *ids_tuple, video_id)
         )
         conn.execute(
             "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) VALUES (%s, %s, %s, %s, %s)",
@@ -403,7 +430,7 @@ async def upload_video(
             
             conn.execute(
                 "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) VALUES (%s, %s, %s, %s, %s)",
-                (case_id, video_id, 'video_uploaded', 'system', json.dumps({"filename": unique_filename, "file_sha256": file_sha256}))
+                (case_id, video_id, 'video_uploaded', LOCAL_ACTOR, json.dumps({"filename": unique_filename, "file_sha256": file_sha256}))
             )
             conn.commit()
             
@@ -442,8 +469,8 @@ async def upload_reference(video_id: int, file: UploadFile = File(...)):
             
         with get_db() as conn:
             cursor = conn.execute(
-                "INSERT INTO reference_images (video_id, filename, storage_path, embedding, case_id) VALUES (%s, %s, %s, %s::vector, %s) RETURNING id",
-                (video_id, file.filename, file_path, str(embedding.tolist()), video_case_id)
+                "INSERT INTO reference_images (video_id, filename, storage_path, embedding, case_id) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                (video_id, file.filename, file_path, json.dumps(embedding.tolist()), video_case_id)
             )
             new_ref_id = cursor.fetchone()['id']
             conn.commit()
@@ -506,14 +533,11 @@ async def start_search(video_id: int):
         
         conn.execute(
             "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) VALUES (%s, %s, %s, %s, %s)",
-            (video['case_id'], video_id, 'search_started', 'system', '{}')
+            (video['case_id'], video_id, 'search_started', LOCAL_ACTOR, '{}')
         )
         conn.commit()
         
-    task = process_video_task.delay(video_id)
-    with get_db() as conn:
-        conn.execute("UPDATE videos SET celery_task_id = %s WHERE id = %s", (task.id, video_id))
-        conn.commit()
+    submit_video(video_id)
         
     return {"status": "processing_started"}
 
@@ -875,7 +899,7 @@ def generate_report(video_id: int, background_tasks: BackgroundTasks, redacted: 
                 ret, frame = cap.read()
                 if ret and frame is not None:
                     faces = face_engine.detect_faces(frame)
-                    match_embedding = np.array(eval(match['embedding']), dtype=np.float32)
+                    match_embedding = np.array(json.loads(match['embedding']), dtype=np.float32)
                     found_target = False
                     for face in faces:
                         sim = float(face_engine.compute_similarity(face.embedding, match_embedding))
@@ -1072,7 +1096,7 @@ def generate_report(video_id: int, background_tasks: BackgroundTasks, redacted: 
     with get_db() as conn:
         conn.execute(
             "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) VALUES (%s, %s, %s, %s, %s)",
-            (video['case_id'], video_id, action_log, 'system', json.dumps({"pdf_filename": os.path.basename(pdf_path), "signature": hex_sig}))
+            (video['case_id'], video_id, action_log, LOCAL_ACTOR, json.dumps({"pdf_filename": os.path.basename(pdf_path), "signature": hex_sig}))
         )
         conn.commit()
 
@@ -1081,7 +1105,7 @@ def generate_report(video_id: int, background_tasks: BackgroundTasks, redacted: 
 @app.post("/videos/{video_id}/cancel")
 async def cancel_search(video_id: int):
     with get_db() as conn:
-        video = conn.execute("SELECT status, celery_task_id, case_id FROM videos WHERE id = %s", (video_id,)).fetchone()
+        video = conn.execute("SELECT status, case_id FROM videos WHERE id = %s", (video_id,)).fetchone()
         if not video:
             raise HTTPException(status_code=404, detail="Video not found")
             
@@ -1092,47 +1116,22 @@ async def cancel_search(video_id: int):
         
         conn.execute(
             "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) VALUES (%s, %s, %s, %s, %s)",
-            (video['case_id'], video_id, 'search_cancelled', 'system', '{}')
+            (video['case_id'], video_id, 'search_cancelled', LOCAL_ACTOR, '{}')
         )
         conn.commit()
-        
-        if video['celery_task_id']:
-            celery_app.control.revoke(video['celery_task_id'], terminate=True)
-        
     return {"status": "cancel_requested"}
 
 @app.websocket("/ws/videos/{video_id}")
 async def websocket_endpoint(websocket: WebSocket, video_id: int):
     await websocket.accept()
-    
-    pubsub = None
-    redis_client = None
+    queue = await subscribe(video_id)
     try:
-        redis_client = aioredis.from_url("redis://localhost:6379/0", decode_responses=True)
-        pubsub = redis_client.pubsub()
-        channel = f"video_progress_{video_id}"
-        await pubsub.subscribe(channel)
-        
-        # Listen for messages continuously
-        async for message in pubsub.listen():
-            if message['type'] == 'message':
-                data = message['data']
-                await websocket.send_text(data)
-                
-                # If terminal state, close up the connection soon
-                parsed = json.loads(data)
-                if parsed.get('type') in ['done', 'failed', 'cancelled']:
-                    break
+        while True:
+            await websocket.send_text(await queue.get())
     except WebSocketDisconnect:
-        pass # Client disconnected, standard operation
-    except Exception as e:
-        print(f"WS error for video {video_id}: {e}")
+        pass
     finally:
-        if pubsub:
-            await pubsub.unsubscribe(f"video_progress_{video_id}")
-            await pubsub.close()
-        if redis_client:
-            await redis_client.aclose()
+        await unsubscribe(video_id, queue)
 
 
 @app.get("/cases/{case_id}/timeline")
@@ -1163,12 +1162,40 @@ async def get_case_timeline(case_id: int):
                     "confidence_pct": round(float(m['confidence_pct']), 1),
                     "verification_status": m['verification_status'],
                     "verified_by": m['verified_by'],
-                    "verified_at": m['verified_at'].isoformat() if m['verified_at'] else None,
+                    "verified_at": isoformat(m['verified_at']) if m['verified_at'] else None,
                     "thumbnail_url": f"/matches/{m['thumbnail_path']}",
                 }
                 for m in matches
             ]
         }
+
+
+@app.get("/cases/{case_id}/matches.csv")
+def export_case_matches(case_id: int):
+    with get_db() as conn:
+        case = conn.execute(
+            "SELECT id, name FROM cases WHERE id = %s", (case_id,)
+        ).fetchone()
+        if not case:
+            raise HTTPException(status_code=404, detail="Case not found")
+        rows = conn.execute("""
+            SELECT v.id AS video_id, v.filename, v.status AS video_status,
+                   m.id AS match_id, m.frame_timestamp, m.confidence_pct,
+                   m.verification_status, m.verified_by, m.verified_at,
+                   m.quality_score
+            FROM videos v
+            LEFT JOIN matches m ON m.video_id = v.id
+            WHERE v.case_id = %s
+            ORDER BY v.uploaded_at DESC, m.frame_timestamp ASC
+        """, (case_id,)).fetchall()
+
+    content = case_matches_csv(case_id, case["name"], rows)
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="facetrack-case-{case_id}-matches.csv"'},
+    )
+
 
 @app.get("/cases/{case_id}/audit-log")
 async def get_audit_log(case_id: int, limit: int = 100, offset: int = 0):
@@ -1188,7 +1215,7 @@ async def get_audit_log(case_id: int, limit: int = 100, offset: int = 0):
         """, (case_id, limit, offset)).fetchall()
 
     for log in logs:
-        log['timestamp'] = log['timestamp'].isoformat() if log['timestamp'] else None
+        log['timestamp'] = isoformat(log['timestamp']) if log['timestamp'] else None
 
     return {"audit_log": logs, "total": total, "limit": limit, "offset": offset}
 

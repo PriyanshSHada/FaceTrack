@@ -1,79 +1,79 @@
 # FaceTrack
 
-FaceTrack is an advanced, AI-powered investigative tool designed to analyze massive amounts of raw video footage (such as CCTV feeds) to identify and track specific individuals of interest. By supplying a reference image of a person, investigators can scan hours of video to pinpoint exact timestamps and locations where the person appears.
+FaceTrack is an offline desktop application for searching video footage against reference face images, reviewing matches, building case timelines, and exporting signed reports.
 
-## 🚀 Key Features
+## Desktop installers
 
-*   **Automated Face Search:** Scans video files against reference photos to find visual matches using state-of-the-art AI.
-*   **Multi-Camera Timeline:** Correlates confirmed sightings across multiple cameras and videos into a single chronological case timeline.
-*   **Smart Deduplication:** Groups identical face detections occurring within close time proximity to prevent redundant database entries.
-*   **Forensic PDF Export (Chain of Custody):** Generates immutable, timestamped PDF reports with HMAC cryptographic tamper-proofing for strict auditing.
-*   **Redacted Reports:** Exports sharing-safe PDFs that automatically blur the faces of innocent bystanders to protect privacy.
-*   **False-Positive Feedback Loop:** Automatically adjusts the AI's strictness based on investigator feedback (rejecting false positives makes the case stricter).
-*   **Quality Filtering:** Rejects blurry or overly small faces before running them through the heavy AI model to save database space and reduce false positives.
+Installers are built separately on Windows and Linux. The installer bundles the GUI, Python backend, SQLite storage, local video worker, and the InsightFace model files, so an installed copy does not need Docker, PostgreSQL, Redis, or an internet connection.
 
-## 🛠️ Technology Stack
+The build computer needs Node.js 22+, Python 3.12+, the Python dependencies, and licensed `buffalo_l` model files. The model files must already be present in `~/.insightface/models/buffalo_l` (or `%USERPROFILE%\.insightface\models\buffalo_l`), or be supplied through `FACETRACK_MODEL_DIR`.
 
-*   **Frontend:** React 19, Vite, Vanilla CSS
-*   **Backend:** Python, FastAPI, Uvicorn
-*   **Database:** PostgreSQL with `pgvector` extension
-*   **Task Queue:** Celery, Redis
-*   **AI/ML:** `insightface` (`buffalo_l` ArcFace model), `onnxruntime`, `opencv-python-headless`
+### Build on Windows
 
-## 📋 Prerequisites
+In PowerShell, from the repository root:
 
-Before running FaceTrack, ensure you have the following installed on your Windows machine:
-1.  **Python 3.10+**
-2.  **Node.js 18+** (and `npm`)
-3.  **Docker Desktop** (Required to run the PostgreSQL and Redis containers natively on Windows).
-
-## 🏁 Quickstart Guide (Local Development)
-
-### 1. Start the Infrastructure (Docker)
-Ensure Docker Desktop is running. This will spin up the PostgreSQL (with pgvector) and Redis containers.
 ```powershell
-docker-compose up -d
-```
-
-### 2. Set Up the Python Environment
-Create and activate your virtual environment, then install dependencies:
-```powershell
-python -m venv venv
+py -3.12 -m venv venv
 .\venv\Scripts\Activate.ps1
-pip install -r backend/requirements.txt
-```
-
-### 3. Set Up the Frontend
-Install the React dependencies:
-```powershell
+python -m pip install -r backend/requirements.txt
 cd frontend
-npm install
-cd ..
+npm ci
+npm run package:win
 ```
 
-### 4. Run the Project
-FaceTrack comes with a convenient startup script that launches the FastAPI backend, Celery worker, and Vite frontend all in one terminal window.
+The NSIS installer is written to `frontend/release/`.
 
-Make sure your virtual environment is activated, then run:
-```powershell
+### Build on Linux
+
+From the repository root:
+
+```bash
+python3.12 -m venv venv
+source venv/bin/activate
+python -m pip install -r backend/requirements.txt
+cd frontend
+npm ci
+npm run package:linux
+```
+
+This produces an AppImage and a Debian package in `frontend/release/`. Build on each target OS; the Windows and Linux backend executables are platform-specific.
+
+If the model files are stored somewhere else, set `FACETRACK_MODEL_DIR` to the directory containing the `buffalo_l` ONNX files before running the packaging command. Ensure the model license permits redistribution with the installer.
+
+### Offline installation
+
+Copy the generated installer to the target computer and install normally. No sign-in or internet access is required. The app creates a fresh local SQLite database on first launch and stores its database, uploaded videos, reference images, reports, and audit secret in the operating system's FaceTrack application-data directory. Existing PostgreSQL data is not migrated.
+
+Actions that record an actor are attributed to **Local user** in the audit log; automatic processing actions remain attributed to **system**. There is no account or username prompt.
+
+## Development
+
+Use Python 3.12+, install `backend/requirements.txt`, install the frontend packages with `npm ci`, and make the licensed model files available in the InsightFace cache. Then run from the repository root:
+
+```bash
 python run_all.py
 ```
-*   **Frontend UI:** `http://localhost:5173`
-*   **Backend API:** `http://localhost:8000`
 
-To cleanly shut down all services, simply press `Ctrl+C` in the terminal.
+The development UI is at `http://localhost:5173`; the local API is at `http://localhost:8000`. The backend creates its SQLite database and data directories on first run. Set `FACETRACK_DATA_DIR` to change the data location.
 
-## 📁 Project Structure
+### Tests
 
-*   `/backend` - Contains the FastAPI application, database models, and Celery background workers.
-*   `/frontend` - Contains the React Vite frontend application.
-*   `/records` - Contains historical development records and migration notes.
-*   `/uploads` - (Auto-generated) Stores raw uploaded video files and reference images.
-*   `/matches` - (Auto-generated) Stores thumbnail crops of matched faces.
-*   `docker-compose.yml` - Defines the PostgreSQL and Redis infrastructure.
-*   `run_all.py` - Startup script to launch all components simultaneously.
+With the Python environment activated and frontend dependencies installed, run from `frontend/`:
 
-## 🔒 Security & Data Integrity
+```bash
+npm test
+```
 
-FaceTrack is built with forensic integrity in mind. It features a strict **Chain of Custody** protocol. 
-All raw video uploads are securely hashed using SHA-256 upon arrival. Every investigator action—from starting a search to confirming a match—is tracked in a database-level immutable `audit_log`. Finally, all exported PDF reports are cryptographically signed with an HMAC-SHA256 signature embedded directly into the file's raw bytes, allowing anyone to verify if the report was tampered with after generation.
+This runs the isolated SQLite/CSV unit tests and desktop workflow browser tests. Install Playwright's Chromium once with `npx playwright install chromium` if it is not already available.
+
+## Features
+
+- Home dashboard with recent cases, PC video activity, and processing status
+- Batch search multiple local video files using one case and shared reference photos; failed items are recorded and later videos continue, while cancellation skips the unstarted queue
+- Keyboard shortcuts: `Ctrl+O` adds videos, `Ctrl+Shift+F` opens Face Search, and `Ctrl+1`–`Ctrl+7` switch pages
+- Excel-compatible case match exports in CSV format
+- Face search and match review with reference images
+- Case management, timelines, and video review
+- Append-only local audit log
+- HMAC-signed forensic PDF reports and redacted report export
+- CPU-based InsightFace inference

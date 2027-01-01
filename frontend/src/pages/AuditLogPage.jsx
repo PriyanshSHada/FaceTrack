@@ -10,6 +10,7 @@ const ACTION_LABELS = {
   threshold_reset:         'Threshold manually reset',
   search_started:          'Search started',
   search_completed:        'Search completed',
+  search_interrupted:      'Search interrupted by app shutdown',
   search_cancelled:        'Search cancelled',
   video_uploaded:          'Video uploaded',
   report_exported:         'PDF report exported',
@@ -49,7 +50,8 @@ export default function AuditLogPage({ cases, initialCaseId = '' }) {
 
   const loadLogs = useCallback(async (id, off, append = false) => {
     if (!id) return;
-    append ? setLoadingMore(true) : setLoading(true);
+    if (append) setLoadingMore(true);
+    else setLoading(true);
     setError('');
     try {
       const d = await apiGet(`/cases/${id}/audit-log?limit=${LIMIT}&offset=${off}`);
@@ -60,7 +62,8 @@ export default function AuditLogPage({ cases, initialCaseId = '' }) {
     } catch (e) {
       setError(e.message);
     } finally {
-      append ? setLoadingMore(false) : setLoading(false);
+      if (append) setLoadingMore(false);
+      else setLoading(false);
     }
   }, []);
 
