@@ -1,0 +1,96 @@
+name: Build desktop installers
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  model:
+    name: Prepare bundled face models
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download the previously published model bundle
+        run: |
+          curl --fail --location --retry 3 \
+            --output facetrack-model-source.deb \
+            https://github.com/PriyanshSHada/FaceTrack/releases/download/v2.0.0/FaceTrack-2.0.0-linux-amd64.deb
+          dpkg-deb --extract facetrack-model-source.deb extracted
+          mkdir -p "$RUNNER_TEMP/models"
+          cp -a extracted/opt/FaceTrack/resources/model/models/buffalo_l "$RUNNER_TEMP/models/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: buffalo-l-model
+          path: ${{ runner.temp }}/models/buffalo_l/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: Build ${{ matrix.platform }} installer
+    needs: model
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            script: package:win
+          - platform: linux
+            os: ubuntu-22.04
+            script: package:linux
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release tag matches app version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node -e "const version = require('./frontend/package.json').version; if (process.env.RELEASE_TAG !== 'v' + version) throw new Error('Tag must be v' + version + ', got ' + process.env.RELEASE_TAG)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffalo-l-model
+          path: models
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Package desktop installer
+        working-directory: frontend
+        env:
+          FACETRACK_MODEL_DIR: ${{ github.workspace }}/models/buffalo_l
+        run: npm run ${{ matrix.script }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: frontend/release/FaceTrack-*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: FaceTrack ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release-assets/FaceTrack-*

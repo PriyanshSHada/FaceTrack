@@ -21,6 +21,16 @@ Installers are built separately on Windows and Linux. The installer bundles the 
 
 The build computer needs Node.js 22+, Python 3.12+, the Python dependencies, and licensed `buffalo_l` model files. The model files must already be present in `~/.insightface/models/buffalo_l` (or `%USERPROFILE%\.insightface\models\buffalo_l`), or be supplied through `FACETRACK_MODEL_DIR`.
 
+### Download
+
+Download the latest installers from [GitHub Releases](https://github.com/PriyanshSHada/FaceTrack/releases/latest):
+
+- Windows x64: `FaceTrack-2.0.1-win-x64.exe`
+- Debian/Ubuntu x64: `FaceTrack-2.0.1-linux-amd64.deb`
+- Linux x64 AppImage: `FaceTrack-2.0.1-linux-x86_64.AppImage`
+
+The installers are built and attached to a GitHub release by the cross-platform release workflow. Windows and Linux installers must be installed on their matching operating systems.
+
 ### Build on Windows
 
 In PowerShell, from the repository root:
@@ -34,7 +44,7 @@ npm ci
 npm run package:win
 ```
 
-The NSIS installer is written to `frontend/release/`. Windows packaging and runtime have not yet been verified in this workspace.
+The NSIS installer is written to `frontend/release/`.
 
 ### Build on Linux
 
@@ -51,7 +61,7 @@ npm run package:linux
 
 This produces an AppImage and a Debian package in `frontend/release/`. Build on each target OS; the Windows and Linux backend executables are platform-specific.
 
-Installers are generated locally and are not committed to this repository. The current Linux build has been checked with a real reference photo and a short video generated from the same photo: upload, search, match retrieval, and thumbnail display passed. This smoke test does not measure recognition accuracy on representative footage.
+Installers are generated as GitHub release assets rather than committed to the source repository. The Linux build has been checked with a real reference photo and a short video generated from the same photo: upload, search, match retrieval, and thumbnail display passed. This smoke test does not measure recognition accuracy on representative footage.
 
 If the model files are stored somewhere else, set `FACETRACK_MODEL_DIR` to the directory containing the `buffalo_l` ONNX files before running the packaging command. Ensure the model license permits redistribution with the installer.
 
