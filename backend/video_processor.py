@@ -2,7 +2,7 @@ import os
 import cv2
 import numpy as np
 import json
-from .models import get_db
+from .models import DATA_DIR, get_db
 from .face_engine import face_engine
 from .events import publish
 
@@ -35,6 +35,11 @@ def process_video_task(video_id: int):
             WHERE v.id = %s
         """, (video_id,)).fetchone()
         if not video:
+            return
+        if video['cancel_requested']:
+            conn.execute("UPDATE videos SET status = 'cancelled' WHERE id = %s", (video_id,))
+            conn.commit()
+            _publish_event(video_id, "cancelled", {})
             return
             
         case_match_threshold = float(video['case_match_threshold']) if video['case_match_threshold'] is not None else MATCH_THRESHOLD
@@ -94,7 +99,7 @@ def process_video_task(video_id: int):
             last_match_id = None
             last_match_embedding = None
             
-            matches_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "matches")
+            matches_dir = os.path.join(DATA_DIR, "matches")
             os.makedirs(matches_dir, exist_ok=True)
             
             batch_updates = 0
@@ -292,7 +297,12 @@ def process_video_task(video_id: int):
             cap.release()
             
             # Final progress update
-            conn.execute("UPDATE videos SET processed_frames = %s, status = 'done', faces_detected = %s, faces_rejected = %s WHERE id = %s", (frame_idx, total_faces_count, rejected_faces_count, video_id))
+            completed = conn.execute("UPDATE videos SET processed_frames = %s, status = 'done', faces_detected = %s, faces_rejected = %s WHERE id = %s AND cancel_requested = FALSE RETURNING id", (frame_idx, total_faces_count, rejected_faces_count, video_id)).fetchone()
+            if not completed:
+                conn.execute("UPDATE videos SET status = 'cancelled' WHERE id = %s", (video_id,))
+                conn.commit()
+                _publish_event(video_id, "cancelled", {})
+                return
             
             match_count_row = conn.execute("SELECT COUNT(id) as c FROM matches WHERE video_id = %s", (video_id,)).fetchone()
             match_count = match_count_row['c'] if match_count_row else 0
@@ -319,6 +329,12 @@ def process_video_task(video_id: int):
                 conn.rollback()
             except Exception:
                 pass
+            current = conn.execute("SELECT cancel_requested FROM videos WHERE id = %s", (video_id,)).fetchone()
+            if current and current['cancel_requested']:
+                conn.execute("UPDATE videos SET status = 'cancelled' WHERE id = %s", (video_id,))
+                conn.commit()
+                _publish_event(video_id, "cancelled", {})
+                return
             conn.execute("UPDATE videos SET status = 'failed', error_message = %s WHERE id = %s", (str(e), video_id))
             conn.commit()
             _publish_event(video_id, "failed", {"error_message": str(e)})

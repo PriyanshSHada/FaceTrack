@@ -8,6 +8,7 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
   const [batchItems, setBatchItems] = useState([]);
   const [batchIndex, setBatchIndex] = useState(0);
   const [status, setStatus] = useState('idle');
+  const [cancelling, setCancelling] = useState(false);
   const [videoId, setVideoId] = useState(null);
   const [progress, setProgress] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
@@ -274,11 +275,11 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
       if (!response.ok) throw new Error(data.detail || 'Could not cancel the search');
       batchAutoAdvanceRef.current = false;
       setBatchItems(current => current.map((item, index) => {
-        if (index === batchIndex) return { ...item, status: 'cancelled' };
+        if (index === batchIndex) return { ...item, status: 'cancelling' };
         if (index > batchIndex && item.status === 'ready') return { ...item, status: 'skipped' };
         return item;
       }));
-      setStatus('cancelled');
+      setCancelling(true);
     } catch (error) {
       alert(error.message);
     }
@@ -286,7 +287,7 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
 
   const resetAll = useCallback(() => {
     uploadedRefs.forEach(r => URL.revokeObjectURL(r.localUrl));
-    setStatus('idle'); setVideoFile(null); setVideoFiles([]); setBatchItems([]); setBatchIndex(0); setVideoId(null);
+    setStatus('idle'); setCancelling(false); setVideoFile(null); setVideoFiles([]); setBatchItems([]); setBatchIndex(0); setVideoId(null);
     setMatches([]); setServerVideoName(null); setUploadedRefs([]);
     setProgress(0); setFacesDetected(0); setFacesRejected(0);
     setCaseThreshold(0.45); setCurrentCaseId(null);
@@ -418,7 +419,7 @@ export default function FaceSearchPage({ cases, currentUser = 'investigator', on
             <div className="panel-icon blue">⚡</div>
             Live Search
           </div>
-          <button className="btn-danger" style={{ padding: '5px 12px', fontSize: '0.75rem' }} onClick={handleCancel}>⏹ Cancel</button>
+          <button className="btn-danger" style={{ padding: '5px 12px', fontSize: '0.75rem' }} onClick={handleCancel} disabled={cancelling}>{cancelling ? 'Stopping…' : '⏹ Cancel'}</button>
         </div>
         <div style={{ padding: '20px 20px 0' }}>
           <div className="processing-center" style={{ padding: '20px 0 16px' }}>

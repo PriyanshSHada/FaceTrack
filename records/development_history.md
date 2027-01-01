@@ -432,3 +432,21 @@ Full-project audit identified 18 incomplete/broken items. All were fixed in a si
 - The `recording_started_at` column is nullable — existing videos simply show `NULL` and the timeline displays its usual "unsynchronized" warning.
 - Bulk verify logs action as `bulk_confirmed` or `bulk_rejected` in audit_log.
 - Username is stored client-side in `localStorage['facetrack_user']`. Clearing browser storage will show the modal again.
+# 2027-01-01: Search storage and cancellation reliability
+
+- `backend/video_processor.py` now writes match thumbnails under `FACETRACK_DATA_DIR/matches`, the directory served by the API and used by reports and cleanup. Previously thumbnails were written relative to the application code, which could be read-only in a packaged installation.
+- The cancel endpoint in `backend/main.py` records a cancellation request while keeping the video in `processing` until the worker acknowledges it. This prevents another search or deletion from racing the active worker. The worker handles requests queued before startup and requests arriving at end of video. The Face Search page shows “Stopping…” until confirmation.
+- Added worker regression tests and updated the batch cancellation browser test. No schema changes or new configuration settings. The cancel API response remains `cancel_requested`; clients should wait for the `cancelled` status or event before allowing a retry.
+- Troubleshooting: if match thumbnails are absent, check the configured data directory and its `matches` subdirectory for write permissions. Requests to cancel a long-running inference may take time to be acknowledged.
+
+# 2027-01-01: Workspace interface refresh
+
+- Redesigned the home dashboard in `frontend/src/pages/HomePage.jsx` and `frontend/src/index.css` with clearer search actions, case and video lists, empty states, and responsive overview cards. Processing and completed counts are explicitly labeled as coming from the latest eight videos; total case and video counts remain separate.
+- Updated the sidebar in `frontend/src/components/common.jsx` with an active-page accessibility indicator and accurate local-workspace wording. File drop zones now support keyboard activation, and shared controls have visible keyboard focus and reduced-motion support.
+- No API, database schema, or configuration changes. If dashboard video data cannot load, use Retry; the dashboard requests `/videos?limit=8` as before.
+
+# 2027-01-01: Refreshed Linux offline installers
+
+- Rebuilt the offline frontend, backend executable and model bundle into `frontend/release-gui-update/` without overwriting the earlier release. The Debian and AppImage artifacts retain package version 2.0.0.
+- Checked that the packaged frontend matches the production build and that the bundled backend starts with the packaged model and responds to `/health`. The desktop GUI and real-media recognition were not smoke-tested in this build; Windows was not built.
+- `frontend/release-gui-update/` is ignored by Git because the generated installers are large. No API, schema, or configuration changes were made for packaging.

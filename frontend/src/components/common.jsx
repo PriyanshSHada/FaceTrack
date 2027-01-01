@@ -15,6 +15,16 @@ export function DropZone({ accept, onFile, onFiles, selectedName, icon, title, s
   return (
     <div
       className={`drop-zone${dragging ? ' drag-over' : ''}`}
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={!!disabled}
+      aria-label={title}
+      onKeyDown={e => {
+        if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          ref.current?.click();
+        }
+      }}
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
@@ -76,14 +86,14 @@ export function Sidebar({ activePage, onNavigate, searchLive }) {
   return (
     <aside className="sidebar">
       <button type="button" className="sidebar-brand" style={{ background: 'none', border: 'none', cursor: 'pointer', width: '100%', textAlign: 'left' }}
-        onClick={() => onNavigate('search')}>
+        onClick={() => onNavigate('home')}>
         <div style={{ width: 36, height: 36, borderRadius: 8, overflow: 'hidden', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <img src="./logo-icon.png" alt="FaceTrack Logo"
             style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scale(1.6)' }} />
         </div>
         <div>
           <span className="brand-name">FaceTrack</span>
-          <span className="brand-version">v2.0 · LEI Platform</span>
+          <span className="brand-version">Local workspace</span>
         </div>
       </button>
 
@@ -92,6 +102,7 @@ export function Sidebar({ activePage, onNavigate, searchLive }) {
         {workspace.map(item => (
           <button key={item.id} type="button"
             className={`nav-item${activePage === item.id ? ' active' : ''}`}
+            aria-current={activePage === item.id ? 'page' : undefined}
             onClick={() => onNavigate(item.id)}>
             <span className="nav-icon">{item.icon}</span>
             {item.label}
@@ -106,6 +117,7 @@ export function Sidebar({ activePage, onNavigate, searchLive }) {
           {reports.map(item => (
             <button key={item.id} type="button"
               className={`nav-item${activePage === item.id ? ' active' : ''}`}
+              aria-current={activePage === item.id ? 'page' : undefined}
               onClick={() => onNavigate(item.id)}>
               <span className="nav-icon">{item.icon}</span>
               {item.label}
@@ -117,7 +129,7 @@ export function Sidebar({ activePage, onNavigate, searchLive }) {
       <div className="sidebar-footer">
         <div className="sidebar-status-dot">
           <div className="dot-live" />
-          <span>System online · Engine ready</span>
+          <span>Local workspace</span>
         </div>
       </div>
     </aside>

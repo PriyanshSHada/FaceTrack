@@ -28,6 +28,7 @@ frontend/dist/
 frontend/build/
 frontend/build-resources/
 frontend/release/
+frontend/release-gui-update/
 
 # Logs and run output
 *.log

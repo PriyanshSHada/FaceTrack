@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('cancelling a batch skips videos that have not started', async ({ page }) => {
   const videoIds = [82001, 82002];
+  let cancelled = false;
 
   await page.addInitScript(() => {
     window.WebSocket = class {
@@ -30,11 +31,12 @@ test('cancelling a batch skips videos that have not started', async ({ page }) =
     json: { status: 'processing_started' },
   }));
   await page.route('**/api/videos/*/status', route => route.fulfill({
-    json: { status: 'processing', progress_pct: 10 },
+    json: cancelled ? { status: 'cancelled' } : { status: 'processing', progress_pct: 10 },
   }));
-  await page.route('**/api/videos/*/cancel', route => route.fulfill({
-    json: { status: 'cancel_requested' },
-  }));
+  await page.route('**/api/videos/*/cancel', route => {
+    cancelled = true;
+    return route.fulfill({ json: { status: 'cancel_requested' } });
+  });
 
   await page.goto('/');
   await page.getByRole('button', { name: /Face Search/ }).click();
@@ -52,6 +54,7 @@ test('cancelling a batch skips videos that have not started', async ({ page }) =
   });
   await page.getByRole('button', { name: /Start Search/ }).click();
   await page.getByRole('button', { name: /Cancel/ }).click();
+  await expect(page.getByRole('button', { name: 'Stopping…' })).toBeDisabled();
 
   const queue = page.locator('.panel').filter({ hasText: 'Batch Queue' });
   await expect(queue.getByText('cancelled', { exact: true })).toBeVisible();

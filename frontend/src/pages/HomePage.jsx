@@ -30,126 +30,74 @@ export default function HomePage({ cases, onNavigate, onViewTimeline }) {
     setRefreshKey(key => key + 1);
   }} />;
 
-  const processing = videos.filter(video => video.status === 'processing');
-  const needsReview = videos.filter(video => video.status === 'done').length;
+  const processing = videos.filter(video => video.status === 'processing').length;
+  const completed = videos.filter(video => video.status === 'done').length;
   const recentCases = cases.slice(0, 5);
 
   return (
-    <div className="page-grid">
-      <div className="panel">
-        <div className="panel-header">
-          <div className="panel-title">
-            <div className="panel-icon blue">⌂</div>
-            Local workspace
+    <div className="dashboard">
+      <section className="dashboard-hero" aria-labelledby="welcome-title">
+        <div className="hero-copy">
+          <div className="eyebrow"><span className="status-indicator" /> Offline · This PC</div>
+          <h1 id="welcome-title">Welcome to FaceTrack</h1>
+          <p>From footage to findings, keep your searches and case work together in one local workspace.</p>
+          <div className="hero-actions">
+            <button className="btn-primary" onClick={() => onNavigate('search')}>Start a face search <span aria-hidden="true">→</span></button>
+            <button className="hero-link" onClick={() => onNavigate('cases')}>Explore cases <span aria-hidden="true">↗</span></button>
           </div>
-          <div className="tag tag-muted">Offline · This PC</div>
         </div>
-        <div className="panel-body">
-          <h2 style={{ margin: '0 0 6px', color: 'var(--text-primary)' }}>Welcome to FaceTrack</h2>
-          <div className="text-muted">Search local video files, review matches, and manage case results from this computer.</div>
-          <button className="btn-primary" style={{ marginTop: 16 }} onClick={() => onNavigate('search')}>
-            🔍 Start a face search
-          </button>
+        <div className="hero-aside" aria-hidden="true">
+          <div className="scan-frame"><span /><span /><span /><span /><div className="scan-mark">◎</div></div>
+          <div className="hero-aside-label">YOUR LOCAL WORKSPACE</div>
         </div>
-      </div>
+      </section>
 
-      <div className="panel">
-        <div className="panel-header">
-          <div className="panel-title">
-            <div className="panel-icon purple">▦</div>
-            PC Activity
-          </div>
-          <button className="btn-ghost" onClick={() => {
-            setLoading(true);
-            setRefreshKey(key => key + 1);
-          }}>↻ Refresh</button>
-          <button className="btn-ghost" onClick={() => onNavigate('videos')}>All videos →</button>
+      <section className="dashboard-overview" aria-labelledby="overview-title">
+        <div className="dashboard-section-heading">
+          <div><div className="eyebrow muted">AT A GLANCE</div><h2 id="overview-title">Workspace overview</h2></div>
+          <button className="btn-ghost" onClick={() => { setLoading(true); setError(''); setRefreshKey(key => key + 1); }}>↻ Refresh</button>
         </div>
-        <div className="panel-body">
-          <div className="stats-row">
-            <div className="stat-chip">Cases <span className="stat-val">{cases.length}</span></div>
-            <div className="stat-chip">Videos <span className="stat-val">{videoTotal}</span></div>
-            <div className="stat-chip amber">Processing <span className="stat-val">{processing.length}</span></div>
-            <div className="stat-chip green">Ready to review <span className="stat-val">{needsReview}</span></div>
-          </div>
-          {processing.length > 0 && (
-            <div style={{ marginTop: 16, display: 'grid', gap: 8 }}>
-              {processing.map(video => (
-                <div key={video.id} className="case-meta">
-                  <div className="case-meta-icon">⚡</div>
-                  <div className="case-meta-info" style={{ minWidth: 0 }}>
-                    <div className="case-meta-name" title={video.filename}>{video.filename}</div>
-                    <div className="case-meta-label">{video.case_name || 'Unassigned'} · Search running</div>
-                  </div>
-                  <span className="tag tag-amber">Processing</span>
+        <div className="dashboard-stats">
+          <div className="dashboard-stat"><span className="dashboard-stat-label">Total cases</span><strong>{cases.length}</strong><span>In your workspace</span></div>
+          <div className="dashboard-stat"><span className="dashboard-stat-label">Total videos</span><strong>{videoTotal}</strong><span>Added to this PC</span></div>
+          <div className="dashboard-stat"><span className="dashboard-stat-label">Processing</span><strong>{processing}</strong><span>In the last 8 videos</span></div>
+          <div className="dashboard-stat"><span className="dashboard-stat-label">Completed</span><strong>{completed}</strong><span>In the last 8 videos</span></div>
+        </div>
+      </section>
+
+      <div className="dashboard-columns">
+        <section className="panel dashboard-panel" aria-labelledby="recent-cases-title">
+          <div className="dashboard-panel-heading"><div><div className="eyebrow muted">YOUR WORK</div><h2 id="recent-cases-title">Recent cases</h2></div><button className="btn-ghost" onClick={() => onNavigate('cases')}>View all →</button></div>
+          {recentCases.length === 0 ? (
+            <div className="dashboard-empty"><div className="dashboard-empty-icon">▱</div><h3>No cases yet</h3><p>Create a case to keep your searches organized.</p><button className="btn-secondary" onClick={() => onNavigate('cases')}>Create a case</button></div>
+          ) : (
+            <div className="dashboard-list">
+              {recentCases.map(item => (
+                <div key={item.id} className="dashboard-row">
+                  <div className="dashboard-row-icon" aria-hidden="true">▱</div>
+                  <div className="dashboard-row-copy"><strong>{item.name}</strong><span>{item.video_count || 0} videos · {item.status || 'open'}</span></div>
+                  <button className="btn-ghost" onClick={() => onViewTimeline(item.id)} aria-label={`View timeline for ${item.name}`}>Timeline →</button>
                 </div>
               ))}
             </div>
           )}
-        </div>
-      </div>
-
-      <div className="panel">
-        <div className="panel-header">
-          <div className="panel-title">
-            <div className="panel-icon blue">📁</div>
-            Recent Cases
-          </div>
-          <button className="btn-ghost" onClick={() => onNavigate('cases')}>Manage cases →</button>
-        </div>
-        {recentCases.length === 0 ? (
-          <div className="empty-state" style={{ padding: '28px 24px' }}>
-            <div className="empty-title">No cases yet</div>
-            <div className="empty-sub">Create a case to organize video searches.</div>
-          </div>
-        ) : (
-          <div className="data-list">
-            {recentCases.map(item => (
-              <div key={item.id} className="data-row">
-                <div className="data-row-main">
-                  <div className="data-row-icon">📁</div>
-                  <div className="data-row-body">
-                    <div className="data-row-title">{item.name}</div>
-                    <div className="data-row-meta">{item.video_count || 0} videos · {item.status || 'open'}</div>
-                  </div>
-                  <button className="btn-secondary" onClick={() => onViewTimeline(item.id)}>Timeline</button>
+        </section>
+        <section className="panel dashboard-panel" aria-labelledby="recent-videos-title">
+          <div className="dashboard-panel-heading"><div><div className="eyebrow muted">LATEST ACTIVITY</div><h2 id="recent-videos-title">Recent videos</h2></div><button className="btn-ghost" onClick={() => onNavigate('videos')}>View all →</button></div>
+          {videos.length === 0 ? (
+            <div className="dashboard-empty"><div className="dashboard-empty-icon">▷</div><h3>No videos yet</h3><p>Add footage to start your first face search.</p><button className="btn-secondary" onClick={() => onNavigate('search')}>Add videos</button></div>
+          ) : (
+            <div className="dashboard-list">
+              {videos.slice(0, 5).map(video => (
+                <div key={video.id} className="dashboard-row">
+                  <div className="dashboard-row-icon" aria-hidden="true">▷</div>
+                  <div className="dashboard-row-copy"><strong title={video.filename}>{video.filename}</strong><span>{video.case_name || 'Unassigned'} · {video.match_count || 0} matches</span></div>
+                  <span className={`tag tag-${video.status === 'done' ? 'green' : video.status === 'processing' ? 'amber' : 'muted'}`}>{video.status}</span>
                 </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="panel">
-        <div className="panel-header">
-          <div className="panel-title">
-            <div className="panel-icon green">🎬</div>
-            Recent Videos
-          </div>
-        </div>
-        {videos.length === 0 ? (
-          <div className="empty-state" style={{ padding: '28px 24px' }}>
-            <div className="empty-title">No videos yet</div>
-            <div className="empty-sub">Start a search to add videos to this PC.</div>
-          </div>
-        ) : (
-          <div className="data-list">
-            {videos.slice(0, 5).map(video => (
-              <div key={video.id} className="data-row">
-                <div className="data-row-main">
-                  <div className="data-row-icon">🎞️</div>
-                  <div className="data-row-body">
-                    <div className="data-row-title" title={video.filename}>{video.filename}</div>
-                    <div className="data-row-meta">{video.case_name || 'Unassigned'} · {video.match_count || 0} matches</div>
-                  </div>
-                  <span className={`tag tag-${video.status === 'done' ? 'green' : video.status === 'processing' ? 'amber' : 'muted'}`}>
-                    {video.status}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

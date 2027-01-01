@@ -2,6 +2,17 @@
 
 FaceTrack is an offline desktop application for searching video footage against reference face images, reviewing matches, building case timelines, and exporting signed reports.
 
+The desktop app runs on one computer with local storage and CPU-based analysis. A hosted, multi-user cloud version is not currently available.
+
+## What you can do
+
+- Start a search from the dashboard and follow a guided video and reference-image workflow.
+- Search a batch of videos within a case, review matches, and confirm or reject results.
+- Browse cases, videos, and timelines; export case matches as CSV and reports as signed or redacted PDFs.
+- Review local audit events and use keyboard shortcuts to move around the workspace.
+
+The dashboard shows totals for cases and videos, plus processing and completed counts for the **latest eight videos**. Face matches are candidates for human review, not confirmed identities.
+
 ## Desktop installers
 
 Installers are built separately on Windows and Linux. The installer bundles the GUI, Python backend, SQLite storage, local video worker, and the InsightFace model files, so an installed copy does not need Docker, PostgreSQL, Redis, or an internet connection.
@@ -21,7 +32,7 @@ npm ci
 npm run package:win
 ```
 
-The NSIS installer is written to `frontend/release/`.
+The NSIS installer is written to `frontend/release/`. Windows packaging and runtime have not yet been verified in this workspace.
 
 ### Build on Linux
 
@@ -38,11 +49,13 @@ npm run package:linux
 
 This produces an AppImage and a Debian package in `frontend/release/`. Build on each target OS; the Windows and Linux backend executables are platform-specific.
 
+Installers are generated locally and are not committed to this repository. The locally built Linux packages were checked for backend startup; a complete real-media search has not yet been validated for this build.
+
 If the model files are stored somewhere else, set `FACETRACK_MODEL_DIR` to the directory containing the `buffalo_l` ONNX files before running the packaging command. Ensure the model license permits redistribution with the installer.
 
 ### Offline installation
 
-Copy the generated installer to the target computer and install normally. No sign-in or internet access is required. The app creates a fresh local SQLite database on first launch and stores its database, uploaded videos, reference images, reports, and audit secret in the operating system's FaceTrack application-data directory. Existing PostgreSQL data is not migrated.
+Copy the generated installer to the target computer and install normally. No sign-in or internet access is required. The app creates a local SQLite database on first launch and stores its database, uploaded videos, reference images, match thumbnails, and audit secret in the operating system's FaceTrack application-data directory. Existing PostgreSQL data is not migrated. Back up that directory if you need to retain your local work.
 
 Actions that record an actor are attributed to **Local user** in the audit log; automatic processing actions remain attributed to **system**. There is no account or username prompt.
 
@@ -64,11 +77,11 @@ With the Python environment activated and frontend dependencies installed, run f
 npm test
 ```
 
-This runs the isolated SQLite/CSV unit tests and desktop workflow browser tests. Install Playwright's Chromium once with `npx playwright install chromium` if it is not already available.
+This runs the isolated SQLite/CSV and worker tests and desktop workflow browser tests. The browser tests mock API responses; they do not validate recognition accuracy or a full real-media search. Install Playwright's Chromium once with `npx playwright install chromium` if it is not already available. You can also run `npm run lint` and `npm run build` to check the frontend.
 
 ## Features
 
-- Home dashboard with recent cases, PC video activity, and processing status
+- Home dashboard with recent cases, recent video activity, and a workspace overview
 - Batch search multiple local video files using one case and shared reference photos; failed items are recorded and later videos continue, while cancellation skips the unstarted queue
 - Keyboard shortcuts: `Ctrl+O` adds videos, `Ctrl+Shift+F` opens Face Search, and `Ctrl+1`–`Ctrl+7` switch pages
 - Excel-compatible case match exports in CSV format
@@ -77,3 +90,4 @@ This runs the isolated SQLite/CSV unit tests and desktop workflow browser tests.
 - Append-only local audit log
 - HMAC-signed forensic PDF reports and redacted report export
 - CPU-based InsightFace inference
+- Keyboard-accessible file selection, visible focus indicators, and reduced-motion support

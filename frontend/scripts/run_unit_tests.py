@@ -13,6 +13,7 @@ def main():
     for module_name in (
         "tests.test_case_csv_export",
         "tests.test_local_storage",
+        "tests.test_worker_recovery",
     ):
         suite.addTests(loader.loadTestsFromName(module_name))
 

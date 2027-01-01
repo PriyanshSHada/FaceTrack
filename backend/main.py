@@ -1112,7 +1112,12 @@ async def cancel_search(video_id: int):
         if video['status'] != 'processing':
             raise HTTPException(status_code=400, detail="Video is not currently processing")
             
-        conn.execute("UPDATE videos SET cancel_requested = TRUE, status = 'cancelled' WHERE id = %s", (video_id,))
+        updated = conn.execute(
+            "UPDATE videos SET cancel_requested = TRUE WHERE id = %s AND status = 'processing' RETURNING id",
+            (video_id,),
+        ).fetchone()
+        if not updated:
+            raise HTTPException(status_code=400, detail="Video is not currently processing")
         
         conn.execute(
             "INSERT INTO audit_log (case_id, video_id, action, actor, metadata) VALUES (%s, %s, %s, %s, %s)",
